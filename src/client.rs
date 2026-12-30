@@ -363,12 +363,17 @@ impl RegistryClient {
                 .map_err(|_| "credential is not a valid header value".to_owned())?;
             rb = rb.header(AUTHORIZATION, header);
         }
-        let mut resp = rb.send().await.map_err(|e| redact(e.to_string()))?;
+        // The address of a redirect target can carry a signature.
+        let mut resp = rb.send().await.map_err(|e| e.without_url().to_string())?;
         let status = resp.status().as_u16();
         let headers = resp.headers().clone();
         let mut body = Vec::new();
         let mut truncated = false;
-        while let Some(chunk) = resp.chunk().await.map_err(|e| redact(e.to_string()))? {
+        while let Some(chunk) = resp
+            .chunk()
+            .await
+            .map_err(|e| e.without_url().to_string())?
+        {
             if body.len() + chunk.len() > cap {
                 body.extend_from_slice(&chunk[..cap - body.len()]);
                 truncated = true;
@@ -444,11 +449,7 @@ fn resp_scope_hint(_resp: &Response) -> &'static str {
     ""
 }
 
-/// Strip any credential from an error string before it surfaces.
-fn redact(s: String) -> String {
-    mcpg_plugin_protocol::redact::redact_in_text(&s)
-}
-
+/// `url` as an error shows it: without its userinfo and its query.
 fn redact_url(url: &Url) -> String {
     let mut u = url.clone();
     let _ = u.set_username("");
